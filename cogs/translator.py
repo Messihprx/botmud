@@ -1,7 +1,20 @@
+import re
 import discord
 from discord.ext import commands
 from deep_translator import GoogleTranslator
-import time
+
+from lib.traducao import (
+    FLAGS,
+    ErroTraducao,
+    IdiomaInvalido,
+    LimiteRequisicoes,
+    normalizar_idioma,
+    traduzir_async,
+)
+
+NO_PING = discord.AllowedMentions(users=False, roles=False, everyone=False)
+LANGS_OFF = ["off", "nenhum", "não definido", "none", "nan", "on"]
+
 
 class Translator(commands.Cog):
     def __init__(self, bot):
@@ -9,18 +22,7 @@ class Translator(commands.Cog):
         self.xp_cache = {}  # Cache local para XP dos usuários
         self.global_buffer = 0  # Buffer para contagem global de traduções, reduzindo chamadas ao banco
         self.load_db_cache()
-        self.flags = {
-            "🇧🇷": "pt", "🇵🇹": "pt",
-            "🇺🇸": "en", "🇬🇧": "en",
-            "🇺🇲": "en",
-            "🇪🇸": "es", "🇲🇽": "es",
-            "🇪🇦": "es",
-            "🇫🇷": "fr", "🇩🇪": "de",
-            "🇮🇹": "it", "🇯🇵": "ja",
-            "🇰🇷": "ko", "🇨🇳": "zh-CN",
-            "🇵🇭": "tl", "🇷🇺": "ru"
-        }
-        
+        self.flags = FLAGS
 
     def load_db_cache(self):
         """Carrega canais ativos e idiomas dos usuários para a memória"""
@@ -106,7 +108,6 @@ class Translator(commands.Cog):
 
             text_to_translate = message.content.strip()
 
-            import re
             text_to_translate = re.sub(r'http[s]?://\S+', '', text_to_translate).strip()
             text_clean = re.sub(r'<a?:\w+:\d+>|<@!?\d+>|<#\d+>', '', text_to_translate).strip()
 
@@ -115,22 +116,30 @@ class Translator(commands.Cog):
 
             # Limpa a lista e remove termos inválidos
             langs_to_translate = [l.strip().lower() for l in str(user_langs).split(",") if l.strip()]
-            
+
             translated_any = False
             for lang in langs_to_translate:
-                if lang in ["off", "nenhum", "não definido", "none", "nan", "on"]:
+                if lang in LANGS_OFF:
                     continue
 
                 try:
-                    translated = GoogleTranslator(source='auto', target=lang).translate(text_to_translate)
-                    
-                    if translated and translated.lower() != text_to_translate.lower():
-                        content = f"**Tradução ({lang.upper()}):** {translated}"
-                        await message.reply(content, mention_author=False, delete_after=60)
-                        translated_any = True # AGORA o XP será contado
-                except Exception as e:
-                    if "No support" not in str(e):
-                        print(f"Erro ao traduzir automático: {e}")
+                    alvo = normalizar_idioma(lang)
+                except IdiomaInvalido:
+                    continue  # idioma inválido salvo no banco: ignora sem quebrar
+
+                try:
+                    translated = await traduzir_async(text_to_translate, alvo)
+                except LimiteRequisicoes:
+                    print("Rate limit do Google na tradução automática; parando por aqui.")
+                    break
+                except ErroTraducao as e:
+                    print(f"Erro ao traduzir automático: {e}")
+                    continue
+
+                if translated and translated.lower() != text_to_translate.lower():
+                    content = f"**Tradução ({alvo.upper()}):** {translated}"
+                    await message.reply(content, mention_author=False, allowed_mentions=NO_PING, delete_after=60)
+                    translated_any = True # AGORA o XP será contado
 
             if translated_any:
                 self.add_xp(message.author.id, message.author.name)
@@ -148,22 +157,31 @@ class Translator(commands.Cog):
 
         target_lang = self.flags[emoji]
         channel = self.bot.get_channel(payload.channel_id)
+        if channel is None:
+            return
         try:
             message = await channel.fetch_message(payload.message_id)
             if not message.content or len(message.content) < 2:
                 return
 
-            translated = GoogleTranslator(source='auto', target=target_lang).translate(message.content)
-            
-            if translated:
-                no_ping = discord.AllowedMentions(users=False, roles=False, everyone=False)
+            translated = await traduzir_async(message.content, target_lang)
 
+            if translated:
                 await message.reply(
                     f"🌍 **Tradução solicitada ({target_lang.upper()}):**\n{translated}",
                     mention_author=False, # Não marca o dono da mensagem original
-                    allowed_mentions=no_ping,
+                    allowed_mentions=NO_PING,
                     delete_after=60       # Apaga após 1 minuto
                 )
+        except LimiteRequisicoes:
+            try:
+                await channel.send(
+                    "⏳ O Google limitou as traduções agora (rate limit). Tente de novo em alguns segundos.",
+                    delete_after=15,
+                    allowed_mentions=NO_PING,
+                )
+            except Exception:
+                pass
         except Exception as e:
             print(f"Erro na tradução por reação: {e}")
 
@@ -193,9 +211,9 @@ class Translator(commands.Cog):
             if not ctx.author.guild_permissions.manage_guild:
                 return await ctx.reply("🚫 Você precisa da permissão `Gerenciar Servidor` para alterar o idioma de outros membros.")
 
-        lang = lang.lower()
+        lang = lang.strip()
 
-        if lang == "off":
+        if lang.lower() in ("off", "nenhum", "none"):
             if target.id in self.bot.user_languages:
                 del self.bot.user_languages[target.id]
             
@@ -206,21 +224,40 @@ class Translator(commands.Cog):
             await ctx.reply(f"❌ Tradução automática desligada para **{target.display_name}**.")
         
         else:
+            try:
+                lang_code = normalizar_idioma(lang)
+            except IdiomaInvalido:
+                return await ctx.reply(
+                    f"❌ Idioma `{lang}` inválido. Ex: `pt`, `en`, `es`, `pt-br`, `🇺🇸`.\n"
+                    "Use `=langs` para ver todos os idiomas disponíveis."
+                )
+
             # Atualiza o cache local e o Banco de Dados usando o ID do TARGET
-            self.bot.user_languages[target.id] = lang
+            self.bot.user_languages[target.id] = lang_code
             
             self.bot.supabase.table("user_stats").upsert({
                 "user_id": target.id, 
-                "preferred_lang": lang, 
+                "preferred_lang": lang_code,
                 "username": target.name
             }).execute()
             
-            await ctx.reply(f"✅ Idioma de **{target.display_name}** definido para `{lang.upper()}`.")
+            await ctx.reply(f"✅ Idioma de **{target.display_name}** definido para `{lang_code.upper()}`.")
 
     @commands.command(name="translate")
-    async def translate(self, ctx, lang: str, *, text: str = None):
+    async def translate(self, ctx, lang: str = None, *, text: str = None):
         """Traduz um texto direto ou uma mensagem respondida (Prioriza o texto digitado)"""
-        
+
+        if not lang:
+            return await ctx.reply("❌ Use `=translate <idioma> <texto>` ou responda a uma mensagem com `=translate <idioma>`.")
+
+        try:
+            alvo = normalizar_idioma(lang)
+        except IdiomaInvalido:
+            return await ctx.reply(
+                f"❌ Código de idioma `{lang}` inválido. Ex: `pt`, `en`, `es`, `pt-br`, `english`.\n"
+                "Use `=langs` para ver todos os idiomas disponíveis."
+            )
+
         text_to_translate = None
 
         # 1. Verifica se o usuário digitou um texto após o idioma
@@ -229,26 +266,40 @@ class Translator(commands.Cog):
         
         # 2. Se não digitou texto, verifica se ele respondeu a uma mensagem
         elif ctx.message.reference:
-            referenced_msg = await ctx.channel.fetch_message(ctx.message.reference.message_id)
-            text_to_translate = referenced_msg.content
+            try:
+                referenced_msg = await ctx.channel.fetch_message(ctx.message.reference.message_id)
+                text_to_translate = referenced_msg.content
+            except discord.NotFound:
+                text_to_translate = None
 
         # 3. Se nenhum dos dois existir, avisa o erro
         if not text_to_translate or text_to_translate.strip() == "":
             return await ctx.reply("❌ Use `=translate <idioma> <texto>` ou responda a uma mensagem.")
 
         try:
-            translated = GoogleTranslator(source='auto', target=lang.lower()).translate(text_to_translate)
-            
+            translated = await traduzir_async(text_to_translate, alvo)
+        except LimiteRequisicoes:
+            return await ctx.reply(
+                "⏳ O Google limitou as traduções agora (rate limit). Aguarde alguns segundos e tente de novo."
+            )
+        except ErroTraducao as e:
+            return await ctx.reply(f"❌ Erro ao traduzir: `{e}`")
+        except Exception as e:
+            print(f"Erro no =translate: {e}")
+            return await ctx.reply("❌ Erro ao traduzir. Tente novamente em instantes.")
+
+        if len(translated) <= 1000:
             embed = discord.Embed(color=0x3498db)
             embed.set_author(name=ctx.author.display_name, icon_url=ctx.author.display_avatar.url)
-            embed.add_field(name=f"🌍 Tradução ({lang.upper()})", value=translated, inline=False)
-            
-            await ctx.reply(embed=embed, mention_author=False)
-            self.add_xp(ctx.author.id, ctx.author.name)
-            
-        except Exception as e:
-            await ctx.reply(f"❌ Erro ao traduzir: Verifique se o código do idioma `{lang}` está correto (ex: pt, en, es).")
-           
+            embed.add_field(name=f"🌍 Tradução ({alvo.upper()})", value=translated, inline=False)
+            await ctx.reply(embed=embed, mention_author=False, allowed_mentions=NO_PING)
+        else:
+            await ctx.reply(
+                f"🌍 **Tradução ({alvo.upper()}):**\n{translated[:1900]}",
+                mention_author=False,
+                allowed_mentions=NO_PING,
+            )
+        self.add_xp(ctx.author.id, ctx.author.name)
 
     @commands.command(name="languages")
     async def languages_command(self, ctx):
@@ -275,7 +326,13 @@ class Translator(commands.Cog):
     async def addlang(self, ctx, lang: str):
         """Adiciona um segundo idioma para tradução automática"""
         user_id = ctx.author.id
-        lang = lang.lower().strip()
+        try:
+            lang_code = normalizar_idioma(lang)
+        except IdiomaInvalido:
+            return await ctx.reply(
+                f"❌ Idioma `{lang}` inválido. Ex: `pt`, `en`, `es`, `pt-br`.\n"
+                "Use `=langs` para ver todos os idiomas disponíveis."
+            )
 
         # Pega o que o usuário já tem no cache
         current_langs = self.bot.user_languages.get(user_id, "")
@@ -283,17 +340,25 @@ class Translator(commands.Cog):
         if not current_langs or current_langs.lower() == "nenhum":
             return await ctx.reply("❌ Você ainda não tem um idioma principal definido. Use `=setlang <idioma>` primeiro.")
 
-        # Transforma em lista para manipular
-        lang_list = [l.strip() for l in current_langs.split(",") if l.strip()]
+        # Transforma em lista para manipular (normaliza o que já estava salvo)
+        lang_list = []
+        for l in current_langs.split(","):
+            l = l.strip()
+            if not l:
+                continue
+            try:
+                lang_list.append(normalizar_idioma(l))
+            except IdiomaInvalido:
+                lang_list.append(l.lower())
 
-        if lang in lang_list:
-            return await ctx.reply(f"❌ O idioma `{lang.upper()}` já está na sua lista.")
+        if lang_code in lang_list:
+            return await ctx.reply(f"❌ O idioma `{lang_code.upper()}` já está na sua lista.")
 
         if len(lang_list) >= 2:
             return await ctx.reply("🚫 Limite atingido! Você só pode ter no máximo **2 idiomas** simultâneos.")
 
         # Adiciona o novo idioma
-        lang_list.append(lang)
+        lang_list.append(lang_code)
         new_lang_string = ",".join(lang_list)
 
         # Atualiza Cache e Banco
@@ -303,26 +368,40 @@ class Translator(commands.Cog):
             "username": ctx.author.name
         }).eq("user_id", user_id).execute()
 
-        await ctx.reply(f"✅ `{lang.upper()}` adicionado! Agora traduzirei suas mensagens para: `{new_lang_string.upper()}`.")
+        await ctx.reply(f"✅ `{lang_code.upper()}` adicionado! Agora traduzirei suas mensagens para: `{new_lang_string.upper()}`.")
 
     @commands.command(name="removelang")
     async def removelang(self, ctx, lang: str):
         """Remove um idioma da sua lista de traduções"""
         user_id = ctx.author.id
-        lang = lang.lower().strip()
+        try:
+            lang_code = normalizar_idioma(lang)
+        except IdiomaInvalido:
+            return await ctx.reply(
+                f"❌ Idioma `{lang}` inválido. Ex: `pt`, `en`, `es`, `pt-br`.\n"
+                "Use `=langs` para ver todos os idiomas disponíveis."
+            )
 
         current_langs = self.bot.user_languages.get(user_id, "")
         
         if not current_langs or current_langs.lower() == "nenhum":
             return await ctx.reply("❌ Você não tem idiomas configurados.")
 
-        lang_list = [l.strip() for l in current_langs.split(",") if l.strip()]
+        lang_list = []
+        for l in current_langs.split(","):
+            l = l.strip().lower()
+            if not l:
+                continue
+            try:
+                lang_list.append(normalizar_idioma(l).lower())
+            except IdiomaInvalido:
+                lang_list.append(l)
 
-        if lang not in lang_list:
-            return await ctx.reply(f"❌ O idioma `{lang.upper()}` não está na sua lista.")
+        if lang_code.lower() not in lang_list:
+            return await ctx.reply(f"❌ O idioma `{lang_code.upper()}` não está na sua lista.")
 
         # Remove da lista
-        lang_list.remove(lang)
+        lang_list.remove(lang_code.lower())
         
         if len(lang_list) == 0:
             new_lang_string = "Nenhum"
@@ -337,7 +416,7 @@ class Translator(commands.Cog):
             "preferred_lang": new_lang_string
         }).eq("user_id", user_id).execute()
 
-        await ctx.reply(f"🗑️ `{lang.upper()}` removido. Idiomas restantes: `{new_lang_string.upper()}`.") 
+        await ctx.reply(f"🗑️ `{lang_code.upper()}` removido. Idiomas restantes: `{new_lang_string.upper()}`.")
 
     @commands.command(name="langs")
     async def list_languages(self, ctx):

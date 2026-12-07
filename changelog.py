@@ -1,6 +1,50 @@
-VERSION = "2.9"
+VERSION = "2.13"
 
 CHANGELOGS = [
+    {
+        "version": "v2.13",
+        "emoji": "🎉",
+        "changes": [
+            "**Novo sistema de eventos:** `/evento criar` publica um anúncio com botão **Participar/Sair** para qualquer pessoa do servidor (visitantes, membros, aliados, staff...), sem restrição de cargo.",
+            "**Sorteio e pareamento:** o tipo `sorteio` escolhe vencedores (rifa, giveaway) e o tipo `pareamento` entrega uma pessoa para cada inscrito em segredo, por DM — serve para amigo oculto, troca de presentes ou duplas.",
+            "**Tudo configurável:** nome, descrição, prazo (`5d`, `12h` ou `20/12 18:00`), prêmio, quantidade de vencedores, imagem e modo recíproco (A↔B). O evento não é preso ao Natal nem ao amigo oculto.",
+            "**Resultado privado e persistente:** os resultados ficam salvos no Supabase, sobrevivem a reinícios e podem ser consultados de novo com `/evento resultado` (útil para quem está com DM fechada).",
+            "**Comandos novos:** `/evento criar`, `/evento editar`, `/evento encerrar`, `/evento sortear`, `/evento cancelar`, `/evento excluir`, `/evento info`, `/evento participantes`, `/evento resultado`, `/evento resultados`, `/evento listar` e `/evento help` (guia completo em 7 páginas com menu e setas)."
+        ]
+    },
+    {
+        "version": "v2.12",
+        "emoji": "🛠️",
+        "changes": [
+            "**Resumo com contexto de resposta:** o `=resumo` agora identifica quando uma mensagem está respondendo outra (mesmo que esteja bem acima no log) e mostra a mensagem citada para a IA não confundir o assunto.",
+            "**`=pergunta` mais zoeiro e sem sermão:** provocações como 'vc é gay' agora são respondidas no deboche ('eu não, mas você já não sei 😏'), sem discurso defensivo e sem fugir do assunto.",
+            "**Sem papo de bastidor:** a IA não fala mais que 'não encontrou contexto', que 'não é oficial' ou que algo está fora do histórico. Se não souber de alguém, improvisa uma zoeira com o nome/apelido.",
+            "**Criador tratado como pai:** o criador da IA é reconhecido pelo ID e tratado como 'pai' quando aparece na pergunta, nas mensagens do canal ou conversando com o bot.",
+            "**Sem resposta técnica:** a IA não fala mais de NVIDIA, modelo de linguagem, treinamento ou que é um bot. Se escapar, o bot detecta e gera a resposta de novo automaticamente.",
+            "**Variação no insulto/elogio:** o nome da pessoa agora aparece só às vezes nas respostas do `=insulto` e do `=elogio`, e a menção pode vir no início, no meio ou no fim da mensagem.",
+            "**Changelog restrito:** o comando `=changelog` agora só pode ser usado pelo dono do bot."
+        ]
+    },
+    {
+        "version": "v2.11",
+        "emoji": "💬",
+        "changes": [
+            "**Novo comando `=pergunta`:** A IA responde QUALQUER pergunta (conhecimentos gerais, matemática, programação, conselhos, etc.) e, quando a pergunta for sobre o servidor, usa o contexto dele (nome, descrição, dono, membros, canais, cargos, tópico e as últimas mensagens do canal).",
+            "**Tom zueiro:** as respostas do `=pergunta` agora saem no estilo resenha, com gírias, meme e deboche leve, sem perder a precisão.",
+            "**Resposta a mensagens:** você também pode responder uma mensagem com `=pergunta` (sem digitar texto) que o bot usa a mensagem respondida como pergunta.",
+            "**Anti-alucinação:** a IA é instruída a não inventar dados do servidor e a avisar quando a resposta sobre o servidor não for oficial.",
+            "**Menu de ajuda atualizado:** o `=help` agora lista o comando `=pergunta`."
+        ]
+    },
+    {
+        "version": "v2.10",
+        "emoji": "🔥",
+        "changes": [
+            "**Novo comando de elogio:** `=elogio @membro` gera um elogio sincero, criativo e caprichado sobre a pessoa marcada, usando a IA.",
+            "**Insulto turbinado:** O `=insulto @membro` agora solta roasts bem mais pesados, ácidos e sem dó, com palavrões e comparações humilhantes (sem discurso de ódio nem ataque a características protegidas).",
+            "**Menu de ajuda atualizado:** O `=help` agora lista os comandos `=insulto` e `=elogio` com as novas descrições."
+        ]
+    },
     {
         "version": "v2.9",
         "emoji": "🤖",

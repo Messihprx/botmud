@@ -146,3 +146,51 @@ create table public.print_submissions (
   constraint print_submissions_pkey primary key (id)
 ) TABLESPACE pg_default;
 
+-- ---------------------------------------------------------------------------
+-- Sistema de Eventos (v2.13) — sorteios e pareamentos reutilizáveis
+-- Migração: migracao_eventos.sql
+-- ---------------------------------------------------------------------------
+
+-- Evento publicado em um canal (anúncio + botão de inscrição)
+create table public.events (
+  id uuid not null default gen_random_uuid(),
+  guild_id bigint not null,
+  channel_id bigint not null,
+  message_id bigint null,
+  name text not null,
+  description text null,
+  type text not null default 'sorteio',
+  status text not null default 'aberto',
+  closes_at timestamp with time zone null,
+  created_by text null,
+  image_url text null,
+  config jsonb not null default '{}'::jsonb,
+  created_at timestamp with time zone not null default now(),
+  drawn_at timestamp with time zone null,
+  constraint events_pkey primary key (id)
+) TABLESPACE pg_default;
+
+-- Quem clicou para participar
+create table public.event_participants (
+  event_id uuid not null references public.events(id) on delete cascade,
+  user_id text not null,
+  username text null,
+  joined_at timestamp with time zone not null default now(),
+  constraint event_participants_pkey primary key (event_id, user_id)
+) TABLESPACE pg_default;
+
+-- Resultado: vencedores (sorteio) ou pares (pareamento)
+create table public.event_results (
+  event_id uuid not null references public.events(id) on delete cascade,
+  user_id text not null,
+  target_id text null,
+  position integer null,
+  prize text null,
+  delivered boolean not null default false,
+  created_at timestamp with time zone not null default now(),
+  constraint event_results_pkey primary key (event_id, user_id)
+) TABLESPACE pg_default;
+
+create index events_guild_idx on public.events (guild_id, created_at desc);
+create index events_status_idx on public.events (status, closes_at);
+

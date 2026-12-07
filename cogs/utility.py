@@ -4,12 +4,15 @@ from changelog import VERSION, CHANGELOGS
 from datetime import datetime, time
 import math
 
+DONO_ID = 644667253324775454
+
 # --- CLASSE PARA OS BOTÕES DE NAVEGAÇÃO ---
 class ChangelogView(discord.ui.View):
-    def __init__(self, changelogs, per_page=3):
+    def __init__(self, changelogs, per_page=3, author_id=None):
         super().__init__(timeout=60) # Botões param de funcionar após 60s
         self.changelogs = changelogs
         self.per_page = per_page
+        self.author_id = author_id
         self.current_page = 0
         self.max_pages = math.ceil(len(changelogs) / per_page)
 
@@ -35,6 +38,15 @@ class ChangelogView(discord.ui.View):
 
         embed.set_footer(text=f"Página {self.current_page + 1} de {self.max_pages}")
         return embed
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if self.author_id is not None and interaction.user.id != self.author_id:
+            await interaction.response.send_message(
+                "❌ Só quem usou o comando pode navegar pelo changelog.",
+                ephemeral=True,
+            )
+            return False
+        return True
 
     @discord.ui.button(label="⬅️ Anterior", style=discord.ButtonStyle.gray)
     async def previous_page(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -101,7 +113,9 @@ class Utility(commands.Cog):
                 "`=top` - Exibe o ranking dos usuários com mais traduções.\n"
                 "`=perfil` - Exibe seu perfil de tradutor.\n"
                 "`=resumo` - Gera um resumo ácido das últimas mensagens.\n"
-                "`=insulto @membro` - Gera um insulto criativo."
+                "`=insulto @membro` - Gera um insulto pesado, sem dó.\n"
+                "`=elogio @membro` - Gera um elogio sincero e criativo.\n"
+                "`=pergunta <pergunta>` - A IA responde qualquer pergunta, na zoeira (e usa as informações do servidor quando for útil)."
             ),
             inline=False
         )
@@ -110,9 +124,21 @@ class Utility(commands.Cog):
             name="📊 Informações & Novidades",
             value=(
                 "`=botinfo` - Veja estatísticas globais e latência.\n"
-                "`=changelog` - Confira o histórico de atualizações.\n"
+                "`=changelog` - (só o dono) Confira o histórico de atualizações.\n"
                 "`=status` - Verifique se a tradução está ativa neste canal.\n"
                 "`=niver <data> ou @membro` - Registre seu aniversário no bot ou marque algum membro pra ver o aniversário dele se tiver registrado."
+            ),
+            inline=False
+        )
+
+        embed.add_field(
+            name="🎉 Eventos & Sorteios",
+            value=(
+                "`/evento help` - Guia completo e detalhado de como tudo funciona.\n"
+                "`/evento criar` - Cria um evento com botão de inscrição (sorteio ou pareamento).\n"
+                "`/evento info` - Detalhes do evento e sua inscrição.\n"
+                "`/evento resultado` - Mostra seu resultado em particular.\n"
+                "`/evento listar` - Lista os eventos recentes do servidor."
             ),
             inline=False
         )
@@ -130,8 +156,10 @@ class Utility(commands.Cog):
 
     @commands.command(name="changelog")
     async def changelog(self, ctx):
-        """Mostra o histórico de atualizações com paginação"""
-        view = ChangelogView(CHANGELOGS, per_page=3)
+        """Mostra o histórico de atualizações com paginação (só o dono)"""
+        if ctx.author.id != DONO_ID:
+            return await ctx.reply("❌ Apenas o dono do bot pode usar esse comando.")
+        view = ChangelogView(CHANGELOGS, per_page=3, author_id=ctx.author.id)
         await ctx.send(embed=view.create_embed(), view=view)
 
     @commands.command()
