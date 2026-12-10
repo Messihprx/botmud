@@ -1,15 +1,16 @@
-VERSION = "2.13"
+VERSION = "3.0"
 
 CHANGELOGS = [
     {
-        "version": "v2.13",
+        "version": "v3.0",
         "emoji": "🎉",
         "changes": [
-            "**Novo sistema de eventos:** `/evento criar` publica um anúncio com botão **Participar/Sair** para qualquer pessoa do servidor (visitantes, membros, aliados, staff...), sem restrição de cargo.",
+            "**Restrição de cargos nos eventos:** parâmetro `cargos` no `/evento criar` e `/evento editar` permite definir quais cargos podem participar do evento. Se deixar vazio, qualquer pessoa do servidor pode entrar (sem restrição).",
+            "**Sistema de eventos concluído:** `/evento criar`, `/evento editar`, `/evento encerrar`, `/evento sortear`, `/evento cancelar`, `/evento excluir`, `/evento info`, `/evento participantes`, `/evento resultado`, `/evento resultados`, `/evento listar` e `/evento help`.",
             "**Sorteio e pareamento:** o tipo `sorteio` escolhe vencedores (rifa, giveaway) e o tipo `pareamento` entrega uma pessoa para cada inscrito em segredo, por DM — serve para amigo oculto, troca de presentes ou duplas.",
-            "**Tudo configurável:** nome, descrição, prazo (`5d`, `12h` ou `20/12 18:00`), prêmio, quantidade de vencedores, imagem e modo recíproco (A↔B). O evento não é preso ao Natal nem ao amigo oculto.",
+            "**Tudo configurável:** nome, descrição, prazo (`5d`, `12h` ou `20/12 18:00`), prêmio, quantidade de vencedores, imagem e modo recíproco (A↔B).",
             "**Resultado privado e persistente:** os resultados ficam salvos no Supabase, sobrevivem a reinícios e podem ser consultados de novo com `/evento resultado` (útil para quem está com DM fechada).",
-            "**Comandos novos:** `/evento criar`, `/evento editar`, `/evento encerrar`, `/evento sortear`, `/evento cancelar`, `/evento excluir`, `/evento info`, `/evento participantes`, `/evento resultado`, `/evento resultados`, `/evento listar` e `/evento help` (guia completo em 7 páginas com menu e setas)."
+            "**Anúncio com botão Participar/Sair:** o anúncio mostra a contagem de inscritos e, se houver restrição de cargo, apenas os cargos permitidos podem entrar.",
         ]
     },
     {

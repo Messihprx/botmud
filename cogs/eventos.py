@@ -339,7 +339,9 @@ def montar_paginas_ajuda():
                 ("2️⃣ Inscrever", (
                     "Qualquer pessoa do servidor clica em **Participar** "
                     "(visitante, membro, aliado, staff...).\n"
-                    "O anúncio mostra a contagem de inscritos."
+                    "O anúncio mostra a contagem de inscritos e, se houver restrição, "
+                    "apenas os cargos permitidos podem entrar.\n"
+                    "Use `/evento editar` para ajustar os cargos permitidos."
                 ), False),
                 ("3️⃣ Encerrar/sortear", (
                     "Com prazo definido, o bot **fecha e sorteia sozinho** (verifica a cada 30 s).\n"
@@ -415,7 +417,8 @@ def montar_paginas_ajuda():
                     "`vencedores` — 1 a 50 (só sorteio)\n"
                     "`premio` — prêmio (só sorteio)\n"
                     "`reciproco` — pares A↔B (só pareamento)\n"
-                    "`imagem` — URL de imagem para o anúncio"
+                    "`imagem` — URL de imagem para o anúncio\n"
+                    "`cargos` — cargos que podem entrar (separados por espaço, ex.: `@Membro @VIP`). Se vazio, qualquer um pode entrar."
                 ), False),
                 ("⏰ Formatos de prazo", (
                     "`5d` / `5 dias` · `12h` · `30m` · `1h30m`\n"
@@ -424,8 +427,8 @@ def montar_paginas_ajuda():
                     "Datas sem ano usam o ano atual (se já passou, o próximo). Fuso: Brasília (UTC-3)."
                 ), False),
                 ("✏️ `/evento editar`", (
-                    "Edita `nome`, `descricao`, `duracao`, `premio` e `imagem` a qualquer momento.\n"
-                    "Use `-` para limpar descrição/prêmio/imagem.\n"
+                    "Edita `nome`, `descricao`, `duracao`, `premio`, `imagem` e `cargos` a qualquer momento.\n"
+                    "Use `-` para limpar descrição/prêmio/imagem ou remover a restrição de cargos.\n"
                     "Use `duracao:manual` para remover o prazo.\n"
                     "O anúncio é atualizado na hora."
                 ), False),
@@ -449,7 +452,8 @@ def montar_paginas_ajuda():
                 ), False),
                 ("Quem pode", (
                     "Qualquer pessoa que veja o anúncio: visitante, membro, aliado, staff.\n"
-                    "Não exige cargo, tempo de conta ou convite."
+                    "Cargos permitidos (configurados ao criar/editar): apenas usuários com esses cargos podem participar.\n"
+                    "Sem restrição: qualquer pessoa pode entrar."
                 ), False),
                 ("Anti-duplicidade", (
                     "Clicar de novo em **Participar** não cria inscrição repetida — o bot avisa que você já "
@@ -824,6 +828,12 @@ class Eventos(commands.Cog):
             )
             embed.add_field(name="🔀 Modo", value=modo, inline=True)
 
+        # Mostrar restrição de cargos se houver
+        cargos_permitidos = config.get("cargos")
+        if cargos_permitidos:
+            mentions = " ".join(f"<@&{role_id}>" for role_id in cargos_permitidos)
+            embed.add_field(name="🎫 Quem pode entrar", value=mentions or "Aberto a todos", inline=False)
+
         if extra:
             embed.add_field(name=extra[0], value=extra[1], inline=False)
 
@@ -912,6 +922,16 @@ class Eventos(commands.Cog):
             return await interaction.response.send_message(
                 "⏰ O prazo de inscrição terminou. Aguarde o resultado do sorteio.", ephemeral=True
             )
+
+        # Verificar restrição de cargos
+        cargos_permitidos = evento.get("config", {}).get("cargos")
+        if cargos_permitidos:
+            # Em guild context, interaction.user é um Member com .roles
+            user_roles = {r.id for r in getattr(interaction.user, "roles", [])}
+            if not any(role_id in user_roles for role_id in cargos_permitidos):
+                return await interaction.response.send_message(
+                    "🔒 Você não possui o cargo necessário para participar deste evento.", ephemeral=True
+                )
 
         inscritos = self.participantes(event_id)
         if any(str(p["user_id"]) == str(interaction.user.id) for p in inscritos):
@@ -1200,6 +1220,7 @@ class Eventos(commands.Cog):
         premio="Prêmio do sorteio (opcional)",
         reciproco="Pareamento em pares mútuos A↔B (só pareamento)",
         imagem="URL de imagem para o anúncio (opcional)",
+        cargos="Cargos que podem entrar no evento (separados por espaço). Deixe vazio para permitir qualquer um.",
     )
     @app_commands.choices(tipo=[
         app_commands.Choice(name="Sorteio — escolhe vencedores", value="sorteio"),
@@ -1217,6 +1238,7 @@ class Eventos(commands.Cog):
         premio: str = None,
         reciproco: bool = False,
         imagem: str = None,
+        cargos: str = None,
     ):
         if tipo not in TIPOS:
             return await interaction.response.send_message("❌ Tipo de evento inválido.", ephemeral=True)
@@ -1244,6 +1266,30 @@ class Eventos(commands.Cog):
                 config["premio"] = premio.strip()[:200]
         if tipo == "pareamento":
             config["reciproco"] = bool(reciproco)
+
+        # Processar cargos permitidos
+        config["cargos"] = []
+        if cargos:
+            # Parsear menções de cargo: @Nome ou <@&id>
+            import re
+            matches = re.findall(r'<@&(\d+)>|@(\S+)', cargos)
+            role_ids = set()
+            for id_str, nome in matches:
+                if id_str:  # id_str é o ID numérico
+                    try:
+                        role_id = int(id_str)
+                        role = interaction.guild.get_role(role_id)
+                        if role:
+                            role_ids.add(role_id)
+                    except ValueError:
+                        pass
+                elif nome:  # nome é o nome do cargo
+                    for role in interaction.guild.roles:
+                        if role.name == nome and not role.is_default():
+                            role_ids.add(role.id)
+
+            if role_ids:
+                config["cargos"] = list(role_ids)
 
         descricao = (descricao or "").strip() or TIPOS[tipo]["descricao_padrao"]
         if len(descricao) > 3500:
@@ -1311,6 +1357,7 @@ class Eventos(commands.Cog):
         duracao="Novo prazo: 5d, 12h, 20/12 18:00 ou 'manual'",
         premio="Novo prêmio ('-' limpa)",
         imagem="Nova imagem ('-' limpa)",
+        cargos="Novos cargos permitidos (separados por espaço). '-' remove a restrição.",
     )
     @app_commands.autocomplete(evento=autocompletar_evento)
     async def evento_editar(
@@ -1322,6 +1369,7 @@ class Eventos(commands.Cog):
         duracao: str = None,
         premio: str = None,
         imagem: str = None,
+        cargos: str = None,
     ):
         try:
             ev = self.resolver_evento(interaction.guild_id, evento)
@@ -1361,6 +1409,30 @@ class Eventos(commands.Cog):
             else:
                 config["premio"] = premio.strip()[:200]
             config_mudou = True
+
+        if cargos is not None:
+            config["cargos"] = []
+            if cargos.strip() != "-":
+                import re
+                matches = re.findall(r'<@&(\d+)>|@(\S+)', cargos)
+                role_ids = set()
+                for id_str, nome in matches:
+                    if id_str:
+                        try:
+                            role_id = int(id_str)
+                            role = interaction.guild.get_role(role_id)
+                            if role:
+                                role_ids.add(role_id)
+                        except ValueError:
+                            pass
+                    elif nome:
+                        for role in interaction.guild.roles:
+                            if role.name == nome and not role.is_default():
+                                role_ids.add(role.id)
+                if role_ids:
+                    config["cargos"] = list(role_ids)
+            config_mudou = True
+
         if config_mudou:
             atualizacoes["config"] = config
 
